@@ -1990,8 +1990,21 @@ impl PickerDelegate for FileFinderDelegate {
                         .w_full()
                         .min_w_0()
                         .gap_1p5()
-                        .child(file_name_label.truncate_middle())
-                        .child(full_path_label.truncate_start()),
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .max_w_1_2()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .child(file_name_label.truncate_middle()),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .child(full_path_label.truncate_start()),
+                        ),
                 )
                 .end_slot::<AnyElement>(end_icon),
         )

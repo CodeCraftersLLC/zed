@@ -1048,6 +1048,7 @@ impl<D: PickerDelegate> Picker<D> {
 
         div()
             .id(("item", ix))
+            .w_full()
             .when(selectable, |this| this.cursor_pointer())
             .child(
                 canvas(
