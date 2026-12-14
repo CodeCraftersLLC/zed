@@ -592,11 +592,16 @@ impl WindowsWindowInner {
             return Some(1);
         };
         let scale_factor = self.state.scale_factor.get();
-        let wheel_scroll_chars = self
-            .system_settings()
-            .mouse_wheel_settings
-            .wheel_scroll_chars
-            .get();
+        let wheel_scroll_chars = {
+            let chars = self
+                .system_settings()
+                .mouse_wheel_settings
+                .wheel_scroll_chars
+                .get();
+            // Match handle_mouse_wheel_msg: Windows can report 0 for
+            // SPI_GETWHEELSCROLLCHARS while preserving valid user values >= 1 (PDF-31).
+            if chars == 0 { 3 } else { chars }
+        };
 
         let wheel_distance =
             (-wparam.signed_hiword() as f32 / WHEEL_DELTA as f32) * wheel_scroll_chars as f32;
