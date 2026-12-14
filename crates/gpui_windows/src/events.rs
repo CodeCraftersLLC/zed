@@ -102,6 +102,7 @@ impl WindowsWindowInner {
             WM_KEYUP => self.handle_keyup_msg(wparam, lparam),
             WM_GPUI_KEYDOWN => self.handle_keydown_msg(wparam, lparam),
             WM_CHAR => self.handle_char_msg(wparam),
+            WM_UNICHAR => self.handle_unichar_msg(wparam),
             WM_IME_STARTCOMPOSITION => self.handle_ime_position(handle),
             WM_IME_COMPOSITION => self.handle_ime_composition(handle, lparam),
             WM_SETCURSOR => self.handle_set_cursor(handle, lparam),
@@ -431,6 +432,25 @@ impl WindowsWindowInner {
         Some(0)
     }
 
+    /// Direct UTF-32 Unicode input (`WM_UNICHAR`, incl. non-BMP emoji and
+    /// accessibility/input tools — PDF-123).
+    fn handle_unichar_msg(&self, wparam: WPARAM) -> Option<isize> {
+        const UNICODE_NOCHAR: usize = 0xFFFF;
+        if wparam.0 == UNICODE_NOCHAR {
+            return Some(1);
+        }
+        let ch = char::from_u32(wparam.0 as u32)?;
+        if ch.is_control() {
+            return None;
+        }
+        let mut buf = [0u8; 4];
+        let text = ch.encode_utf8(&mut buf);
+        self.with_input_handler(|input_handler| {
+            input_handler.replace_text_in_range(None, text);
+        });
+        Some(0)
+    }
+
     fn handle_mouse_down_msg(
         &self,
         handle: HWND,
@@ -517,11 +537,16 @@ impl WindowsWindowInner {
         };
         let scale_factor = self.state.scale_factor.get();
         let wheel_scroll_amount = match modifiers.shift {
-            true => self
-                .system_settings()
-                .mouse_wheel_settings
-                .wheel_scroll_chars
-                .get(),
+            true => {
+                let chars = self
+                    .system_settings()
+                    .mouse_wheel_settings
+                    .wheel_scroll_chars
+                    .get();
+                // Windows can report 0 for SPI_GETWHEELSCROLLCHARS while
+                // keeping valid user settings of 1 or 2 intact (PDF-31).
+                if chars == 0 { 3 } else { chars }
+            }
             false => self
                 .system_settings()
                 .mouse_wheel_settings

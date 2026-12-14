@@ -1487,6 +1487,9 @@ fn retrieve_window_placement(
     };
     let bounds = bounds.to_device_pixels(scale_factor);
     placement.rcNormalPosition = calculate_window_rect(bounds, border_offset);
+    // WindowBounds::Windowed must never inherit SW_SHOWMAXIMIZED from a parent
+    // or startup placement (PDF-109).
+    placement.showCmd = SW_SHOWNORMAL.0 as u32;
     Ok(placement)
 }
 
