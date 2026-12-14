@@ -240,6 +240,7 @@ pub struct ProjectPanel {
     drag_target_entry: Option<DragTarget>,
     marked_entries: Vec<SelectedEntry>,
     selection: Option<SelectedEntry>,
+    right_clicked_folded_entry: Option<ProjectEntryId>,
     context_menu: Option<(Entity<ContextMenu>, Point<Pixels>, Subscription)>,
     filename_editor: Entity<Editor>,
     clipboard: Option<ClipboardEntry>,
@@ -1002,6 +1003,7 @@ impl ProjectPanel {
                 drag_target_entry: None,
                 marked_entries: Default::default(),
                 selection: None,
+            right_clicked_folded_entry: None,
                 context_menu: None,
                 filename_editor,
                 clipboard: None,
@@ -1218,26 +1220,44 @@ impl ProjectPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let project = self.project.read(cx);
-
-        let worktree_id = if let Some(id) = project.worktree_id_for_entry(entry_id, cx) {
+        let worktree_id = if let Some(id) = self.project.read(cx).worktree_id_for_entry(entry_id, cx) {
             id
         } else {
             return;
         };
 
+        let clicked_folded_segment = self.right_clicked_folded_entry.take() == Some(entry_id);
+        let is_folded_row = self.state.ancestors.contains_key(&entry_id);
+        if !clicked_folded_segment {
+            if let Some(folds) = self.state.ancestors.get_mut(&entry_id) {
+                if folds.current_ancestor_depth != 0 {
+                    folds.current_ancestor_depth = 0;
+                    cx.notify();
+                }
+            }
+        }
         self.selection = Some(SelectedEntry {
             worktree_id,
             entry_id,
         });
 
         if let Some((worktree, entry)) = self.selected_sub_entry(cx) {
+            let duplicate_label: SharedString = if is_folded_row {
+                if let Some(name) = entry.path.file_name() {
+                    format!("Duplicate '{name}'").into()
+                } else {
+                    "Duplicate".into()
+                }
+            } else {
+                "Duplicate".into()
+            };
             let auto_fold_dirs = ProjectPanelSettings::get_global(cx).auto_fold_dirs;
             let worktree = worktree.read(cx);
             let is_root = Some(entry) == worktree.root_entry();
             let is_dir = entry.is_dir();
             let is_foldable = auto_fold_dirs && self.is_foldable(entry, worktree);
             let is_unfoldable = auto_fold_dirs && self.is_unfoldable(entry, worktree);
+            let project = self.project.read(cx);
             let is_read_only = project.is_read_only(cx);
             let is_remote = project.is_remote();
             let is_collab = project.is_via_collab();
@@ -1326,7 +1346,7 @@ impl ProjectPanel {
                             .when(!is_root, |menu| {
                                 menu.action("Cut", Box::new(Cut))
                                     .action("Copy", Box::new(Copy))
-                                    .action("Duplicate", Box::new(Duplicate))
+                                    .action(duplicate_label.clone(), Box::new(Duplicate))
                             })
                             .action_disabled_when(!has_pasteable_content, "Paste", Box::new(Paste))
                             .when(cx.has_flag::<ProjectPanelUndoRedoFeatureFlag>(), |menu| {
@@ -6465,6 +6485,9 @@ impl ProjectPanel {
                         .when(index == 0, |this| this.ml_neg_0p5())
                         .px_0p5()
                         .rounded_xs()
+                        .when(index == active_index && is_active_or_marked, |this| {
+                            this.bg(cx.theme().colors().element_active)
+                        })
                         .hover(|style| style.bg(cx.theme().colors().element_active))
                         .when(!is_sticky, |div| {
                             div.when(index != components_len - 1, |div| {
@@ -6538,6 +6561,7 @@ impl ProjectPanel {
                         .on_mouse_down(
                             MouseButton::Right,
                             cx.listener(move |this, _, _, cx| {
+                                this.right_clicked_folded_entry = Some(entry_id);
                                 if let Some(folds) = this.state.ancestors.get_mut(&entry_id) {
                                     if folds.set_active_index(index) {
                                         cx.notify();
